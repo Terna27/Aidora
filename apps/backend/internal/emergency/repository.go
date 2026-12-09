@@ -399,6 +399,15 @@ func (repo *Repository) Cancel(
         return CancelResult{}, fmt.Errorf("record cancellation history: %w", err)
     }
 
+    _, err = tx.Exec(ctx, `
+        UPDATE dispatch_offers
+        SET status = CASE WHEN expires_at <= $2 THEN 'EXPIRED' ELSE 'CANCELLED' END
+        WHERE emergency_id = $1 AND status = 'PENDING'
+    `, emergencyID, cancelledAt)
+    if err != nil {
+        return CancelResult{}, fmt.Errorf("close dispatch offers for cancelled emergency: %w", err)
+    }
+
     if err := tx.Commit(ctx); err != nil {
         return CancelResult{}, fmt.Errorf("commit emergency cancellation: %w", err)
     }

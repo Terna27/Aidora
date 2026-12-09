@@ -38,6 +38,26 @@ const activeJourneySQL = `EXISTS (
 	WHERE a.responder_id = p.user_id AND a.ended_at IS NULL
 )`
 
+const currentEvidenceSQL = `EXISTS (
+	SELECT 1 FROM responder_profile_types pt JOIN responder_types rt ON rt.id = pt.responder_type_id
+	WHERE pt.responder_user_id = $1 AND rt.is_active
+) AND NOT EXISTS (
+	SELECT 1 FROM responder_profile_types pt JOIN responder_types rt ON rt.id = pt.responder_type_id
+	WHERE pt.responder_user_id = $1 AND NOT rt.is_active
+) AND NOT EXISTS (
+	SELECT 1 FROM responder_profile_types pt
+	JOIN responder_document_requirements req ON req.responder_type_id = pt.responder_type_id
+	WHERE pt.responder_user_id = $1 AND req.is_active AND req.is_mandatory
+	AND NOT EXISTS (
+		SELECT 1 FROM responder_documents d
+		WHERE d.responder_user_id = pt.responder_user_id
+		AND d.responder_type_id = pt.responder_type_id AND d.requirement_id = req.id
+		AND d.status = 'approved'
+		AND (d.issued_at IS NULL OR d.issued_at <= clock_timestamp())
+		AND (d.expires_at > clock_timestamp() OR (d.expires_at IS NULL AND NOT req.expiry_required))
+	)
+)`
+
 const responderProfileSQL = `p.user_id = $1 AND EXISTS (
 	SELECT 1 FROM user_roles r WHERE r.user_id = p.user_id AND r.role = 'responder'
 )`
@@ -117,26 +137,7 @@ func (repo *Repository) SetAvailability(ctx context.Context, userID, status stri
 		}
 
 		var eligible bool
-		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (
-				SELECT 1 FROM responder_profile_types pt JOIN responder_types rt ON rt.id = pt.responder_type_id
-				WHERE pt.responder_user_id = $1 AND rt.is_active
-			) AND NOT EXISTS (
-				SELECT 1 FROM responder_profile_types pt JOIN responder_types rt ON rt.id = pt.responder_type_id
-				WHERE pt.responder_user_id = $1 AND NOT rt.is_active
-			) AND NOT EXISTS (
-				SELECT 1 FROM responder_profile_types pt
-				JOIN responder_document_requirements req ON req.responder_type_id = pt.responder_type_id
-				WHERE pt.responder_user_id = $1 AND req.is_active AND req.is_mandatory
-				AND NOT EXISTS (
-					SELECT 1 FROM responder_documents d
-					WHERE d.responder_user_id = pt.responder_user_id
-					AND d.responder_type_id = pt.responder_type_id AND d.requirement_id = req.id
-					AND d.status = 'approved'
-					AND (d.issued_at IS NULL OR d.issued_at <= clock_timestamp())
-					AND (d.expires_at > clock_timestamp() OR (d.expires_at IS NULL AND NOT req.expiry_required))
-				)
-			)`, userID).Scan(&eligible); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT `+currentEvidenceSQL, userID).Scan(&eligible); err != nil {
 			return Availability{}, err
 		}
 		if !eligible {

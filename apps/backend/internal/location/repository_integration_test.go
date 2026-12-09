@@ -3,12 +3,12 @@ package location
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,7 +61,7 @@ func createLocationTestUser(t *testing.T, pool *pgxpool.Pool, role string) strin
 	t.Helper()
 
 	ctx := context.Background()
-	unique := fmt.Sprintf("%d", time.Now().UnixNano())
+	unique := uuid.NewString()
 
 	var userID string
 
@@ -69,15 +69,13 @@ func createLocationTestUser(t *testing.T, pool *pgxpool.Pool, role string) strin
 		INSERT INTO users (
 			full_name,
 			email,
-			phone_number,
 			password_hash
 		)
-		VALUES ($1, $2, $3, $4)
+		VALUES ($1, $2, $3)
 		RETURNING id::text
 	`,
 		"Location Integration Test "+role,
 		role+"-"+unique+"@example.test",
-		"+234"+unique,
 		"integration-test-password-hash",
 	).Scan(&userID)
 	if err != nil {

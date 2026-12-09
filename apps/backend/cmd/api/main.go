@@ -199,6 +199,7 @@ import (
 	"github.com/Terna27/Aidora/apps/backend/internal/config"
 	"github.com/Terna27/Aidora/apps/backend/internal/database"
 	"github.com/Terna27/Aidora/apps/backend/internal/emergency"
+	"github.com/Terna27/Aidora/apps/backend/internal/evidencestore"
 	"github.com/Terna27/Aidora/apps/backend/internal/httpapi"
 	"github.com/Terna27/Aidora/apps/backend/internal/location"
 	"github.com/Terna27/Aidora/apps/backend/internal/notification"
@@ -330,6 +331,19 @@ func run() error {
 	responderRepository := responder.NewRepository(pool)
 	responderService := responder.NewService(responderRepository)
 	responderHandler := responder.NewHandler(responderService)
+	evidenceStore, err := evidencestore.FromEnvironment(context.Background())
+	if err != nil {
+		return err
+	}
+	if evidenceStore != nil {
+		evidenceHandler, err := responder.NewEvidenceHandler(
+			responderRepository, evidenceStore, os.Getenv("RESPONDER_VERIFICATION_OFFICER_IDS"),
+		)
+		if err != nil {
+			return err
+		}
+		responderHandler.ConfigureEvidence(evidenceHandler)
+	}
 
 	corsConfig, err := config.LoadCORSConfig()
 	if err != nil {
