@@ -785,3 +785,15 @@ func TestRouter_CancelEmergency_MapsServiceErrors(t *testing.T) {
 		})
 	}
 }
+
+func (*fakeResponderApplicationService) Status(context.Context, string) (responder.ApplicationResult, error) {
+	return responder.ApplicationResult{}, responder.ErrProfileNotFound
+}
+
+func (*fakeResponderApplicationService) GetAvailability(context.Context, string) (responder.Availability, error) {
+	return responder.Availability{}, responder.ErrProfileNotFound
+}
+
+func (*fakeResponderApplicationService) SetAvailability(context.Context, string, string) (responder.Availability, error) {
+	return responder.Availability{}, responder.ErrProfileNotFound
+}

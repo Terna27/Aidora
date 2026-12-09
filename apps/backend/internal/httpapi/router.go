@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	
 	"github.com/Terna27/Aidora/apps/backend/internal/api"
 	"github.com/Terna27/Aidora/apps/backend/internal/auth"
 	"github.com/Terna27/Aidora/apps/backend/internal/emergency"
@@ -102,6 +101,10 @@ func NewRouter(
 		r.Get("/api/v1/emergencies/{id}/locations", locationHandler.GetLocations)
 		r.Post("/api/v1/emergencies/{id}/cancel", emergencyHandler.Cancel)
 		r.Post("/api/v1/responders/applications", responderHandler.Apply)
+		r.Get("/api/v1/responders/me", responderHandler.Status)
+		r.Get("/api/v1/responder/availability", responderHandler.Availability)
+		r.Post("/api/v1/responder/availability", responderHandler.Availability)
+		responderHandler.RegisterEvidenceRoutes(r)
 	})
 
 	return router, nil

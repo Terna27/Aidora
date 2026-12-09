@@ -28,11 +28,12 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 type ApplicationResult struct {
-	UserID       string    `json:"userId"`
-	TypeCodes    []string  `json:"responderTypes"`
-	Verification string    `json:"verificationStatus"`
-	Availability string    `json:"availabilityStatus"`
-	CreatedAt    time.Time `json:"createdAt"`
+	UserID       string                      `json:"userId"`
+	TypeCodes    []string                    `json:"responderTypes"`
+	Verification string                      `json:"verificationStatus"`
+	Availability string                      `json:"availabilityStatus"`
+	CreatedAt    time.Time                   `json:"createdAt"`
+	Requirements []DocumentRequirementStatus `json:"requirements,omitempty"`
 }
 
 // Apply creates a responder profile, attaches its capabilities and assigns

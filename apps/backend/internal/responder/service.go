@@ -12,6 +12,9 @@ const maxServiceDescriptionLength = 2000
 var ErrInvalidServiceDescription = errors.New("invalid service description")
 
 type ApplicationRepository interface {
+	Status(ctx context.Context, userID string) (ApplicationResult, error)
+	GetAvailability(ctx context.Context, userID string) (Availability, error)
+	SetAvailability(ctx context.Context, userID, status string) (Availability, error)
 	Apply(
 		ctx context.Context,
 		userID string,
@@ -72,4 +75,16 @@ func (service *Service) Apply(
 	}
 
 	return service.repository.Apply(ctx, userID, typeCodes, description)
+}
+
+func (service *Service) Status(ctx context.Context, userID string) (ApplicationResult, error) {
+	return service.repository.Status(ctx, userID)
+}
+
+func (service *Service) GetAvailability(ctx context.Context, userID string) (Availability, error) {
+	return service.repository.GetAvailability(ctx, userID)
+}
+
+func (service *Service) SetAvailability(ctx context.Context, userID, status string) (Availability, error) {
+	return service.repository.SetAvailability(ctx, userID, status)
 }
