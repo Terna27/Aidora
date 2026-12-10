@@ -790,10 +790,36 @@ func (*fakeResponderApplicationService) Status(context.Context, string) (respond
 	return responder.ApplicationResult{}, responder.ErrProfileNotFound
 }
 
+func (*fakeResponderApplicationService) ActiveOffers(context.Context, string) ([]responder.ActiveDispatchOffer, error) {
+	return []responder.ActiveDispatchOffer{}, nil
+}
+
 func (*fakeResponderApplicationService) GetAvailability(context.Context, string) (responder.Availability, error) {
 	return responder.Availability{}, responder.ErrProfileNotFound
 }
 
 func (*fakeResponderApplicationService) SetAvailability(context.Context, string, string) (responder.Availability, error) {
 	return responder.Availability{}, responder.ErrProfileNotFound
+}
+
+func TestRouterActiveResponderOffersRequiresAuthentication(t *testing.T) {
+	router := newTestRouter(t, &fakeAuthenticator{principal: auth.Principal{UserID: testPatientID}}, acceptedCreator())
+	const path = "/api/v1/responder/offers/active"
+	for _, test := range []struct {
+		bearer string
+		status int
+	}{
+		{"", http.StatusUnauthorized},
+		{"Bearer " + testToken, http.StatusOK},
+	} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		if test.bearer != "" {
+			request.Header.Set("Authorization", test.bearer)
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != test.status {
+			t.Fatalf("active offers = HTTP %d, want %d", response.Code, test.status)
+		}
+	}
 }

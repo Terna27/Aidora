@@ -23,6 +23,11 @@ func (service *managementTestService) Status(_ context.Context, userID string) (
 	return ApplicationResult{UserID: userID, Verification: "pending", Availability: "offline"}, service.err
 }
 
+func (service *managementTestService) ActiveOffers(_ context.Context, userID string) ([]ActiveDispatchOffer, error) {
+	service.userID = userID
+	return []ActiveDispatchOffer{}, service.err
+}
+
 func (service *managementTestService) GetAvailability(_ context.Context, userID string) (Availability, error) {
 	service.userID = userID
 	return Availability{VerificationStatus: "PENDING", AvailabilityStatus: "OFFLINE"}, service.err
@@ -79,6 +84,36 @@ func TestAvailabilityMapsEligibilityAndRequiresExactRequest(t *testing.T) {
 			if w.Code != test.status || !strings.Contains(w.Body.String(), test.code) ||
 				(service.userID == "synthetic-owner" && service.status != "") != test.called {
 				t.Fatalf("unexpected HTTP %d or service call", w.Code)
+			}
+		})
+	}
+}
+
+func TestActiveOffersUsesPrincipalAndDoesNotCache(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		authenticated bool
+		serviceErr    error
+		status        int
+		body          string
+	}{
+		{"anonymous", false, nil, http.StatusUnauthorized, "UNAUTHENTICATED"},
+		{"eligible with no offers", true, nil, http.StatusOK, `"offers":[]`},
+		{"ineligible", true, ErrResponderNotDispatchable, http.StatusForbidden, "RESPONDER_NOT_ELIGIBLE"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &managementTestService{err: test.serviceErr}
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/responder/offers/active?responderId=foreign", nil)
+			var owner string
+			if test.authenticated {
+				owner = "synthetic-owner"
+				request = request.WithContext(auth.WithPrincipal(request.Context(), auth.Principal{UserID: owner}))
+			}
+			w := httptest.NewRecorder()
+			NewHandler(service).ActiveOffers(w, request)
+			if w.Code != test.status || !strings.Contains(w.Body.String(), test.body) ||
+				w.Header().Get("Cache-Control") != "no-store" || service.userID != owner {
+				t.Fatalf("HTTP %d, cache %q, called for %q, body %s", w.Code, w.Header().Get("Cache-Control"), service.userID, w.Body)
 			}
 		})
 	}

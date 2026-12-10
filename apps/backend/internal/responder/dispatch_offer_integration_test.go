@@ -131,6 +131,78 @@ func TestDispatchOfferRepository(t *testing.T) {
 		assertOfferStatus(t, ctx, pool, key, "EXPIRED")
 	})
 
+	t.Run("active offers are scoped and filtered", func(t *testing.T) {
+		patients, cases, responders := fixture(t)
+		key := uuid.New()
+		created, err := repo.CreateDispatchOffer(ctx, key, cases[0], responders[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		offers, err := repo.ActiveOffers(ctx, responders[0].String())
+		if err != nil || len(offers) != 1 {
+			t.Fatalf("owner offers = %+v, error = %v", offers, err)
+		}
+		offer := offers[0]
+		if offer.OfferID != key.String() || offer.EmergencyID != cases[0].String() ||
+			offer.Status != "PENDING" || !offer.ExpiresAt.Equal(created.ExpiresAt) ||
+			offer.Pickup.Address == nil || *offer.Pickup.Address != "Synthetic Street" ||
+			offer.Pickup.Latitude != nil || offer.Pickup.Longitude != nil {
+			t.Fatalf("unexpected offer = %+v", offer)
+		}
+		expectEmpty := func(responderID uuid.UUID) {
+			t.Helper()
+			offers, err := repo.ActiveOffers(ctx, responderID.String())
+			if err != nil || offers == nil || len(offers) != 0 {
+				t.Fatalf("expected empty offers, got %+v, error = %v", offers, err)
+			}
+		}
+		expectEmpty(responders[1])
+		if _, err := repo.ActiveOffers(ctx, patients[0].String()); !errors.Is(err, ErrResponderNotDispatchable) {
+			t.Fatalf("patient read returned %v", err)
+		}
+		execDispatchFixture(t, ctx, pool, "UPDATE responder_profiles SET availability_status='offline' WHERE user_id=$1", responders[0])
+		if _, err := repo.ActiveOffers(ctx, responders[0].String()); !errors.Is(err, ErrResponderNotDispatchable) {
+			t.Fatalf("offline read returned %v", err)
+		}
+		execDispatchFixture(t, ctx, pool, "UPDATE responder_profiles SET availability_status='online' WHERE user_id=$1", responders[0])
+		execDispatchFixture(t, ctx, pool, `UPDATE dispatch_offers
+			SET created_at = created_at - INTERVAL '31 seconds', expires_at = expires_at - INTERVAL '31 seconds'
+			WHERE id = $1`, key)
+		expectEmpty(responders[0])
+		assertOfferStatus(t, ctx, pool, key, "PENDING")
+
+		execDispatchFixture(t, ctx, pool, `UPDATE emergencies
+			SET location_source = 'GPS', location = ST_SetSRID(ST_MakePoint(0, 0), 4326)::geography,
+			    latitude = 0, longitude = 0, street_address = NULL, patient_notes = 'Synthetic sensitive notes'
+			WHERE id = $1`, cases[0])
+		if _, err := repo.CreateDispatchOffer(ctx, uuid.New(), cases[0], responders[0]); err != nil {
+			t.Fatal(err)
+		}
+		offers, err = repo.ActiveOffers(ctx, responders[0].String())
+		if err != nil || len(offers) != 1 {
+			t.Fatalf("GPS offers = %+v, error = %v", offers, err)
+		}
+		pickup := offers[0].Pickup
+		if pickup.Address != nil || pickup.Latitude == nil || *pickup.Latitude != 0 ||
+			pickup.Longitude == nil || *pickup.Longitude != 0 {
+			t.Fatalf("unexpected GPS pickup = %+v", pickup)
+		}
+		execDispatchFixture(t, ctx, pool, "UPDATE responder_documents SET expires_at=clock_timestamp() - INTERVAL '1 second' WHERE responder_user_id=$1", responders[0])
+		if _, err := repo.ActiveOffers(ctx, responders[0].String()); !errors.Is(err, ErrResponderNotDispatchable) {
+			t.Fatalf("expired evidence read returned %v", err)
+		}
+		execDispatchFixture(t, ctx, pool, "UPDATE responder_documents SET expires_at=clock_timestamp() + INTERVAL '1 day' WHERE responder_user_id=$1", responders[0])
+		execDispatchFixture(t, ctx, pool, "INSERT INTO emergency_responder_assignments (emergency_id, responder_id) VALUES ($1, $2)", cases[1], responders[0])
+		if _, err := repo.ActiveOffers(ctx, responders[0].String()); !errors.Is(err, ErrResponderNotDispatchable) {
+			t.Fatalf("active responder read returned %v", err)
+		}
+		execDispatchFixture(t, ctx, pool, "UPDATE emergency_responder_assignments SET ended_at=clock_timestamp() WHERE emergency_id=$1", cases[1])
+		if _, err := emergency.NewRepository(pool).Cancel(ctx, cases[0].String(), patients[0].String(), nil); err != nil {
+			t.Fatal(err)
+		}
+		expectEmpty(responders[0])
+	})
+
 	t.Run("ineligible responders and assigned emergencies", func(t *testing.T) {
 		_, cases, responders := fixture(t)
 		reject := func(want error) {

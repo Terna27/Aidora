@@ -102,6 +102,7 @@ func NewRouter(
 		r.Post("/api/v1/emergencies/{id}/cancel", emergencyHandler.Cancel)
 		r.Post("/api/v1/responders/applications", responderHandler.Apply)
 		r.Get("/api/v1/responders/me", responderHandler.Status)
+		r.Get("/api/v1/responder/offers/active", responderHandler.ActiveOffers)
 		r.Get("/api/v1/responder/availability", responderHandler.Availability)
 		r.Post("/api/v1/responder/availability", responderHandler.Availability)
 		responderHandler.RegisterEvidenceRoutes(r)

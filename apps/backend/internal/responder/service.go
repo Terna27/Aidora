@@ -13,6 +13,7 @@ var ErrInvalidServiceDescription = errors.New("invalid service description")
 
 type ApplicationRepository interface {
 	Status(ctx context.Context, userID string) (ApplicationResult, error)
+	ActiveOffers(ctx context.Context, userID string) ([]ActiveDispatchOffer, error)
 	GetAvailability(ctx context.Context, userID string) (Availability, error)
 	SetAvailability(ctx context.Context, userID, status string) (Availability, error)
 	Apply(
