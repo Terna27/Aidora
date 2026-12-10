@@ -309,7 +309,7 @@ The backend dispatch engine owns:
 
 A responder offer must have a server-authoritative expiration timestamp. The frontend countdown is informational and must not determine whether an offer is still valid.
 
-The offer timeout must be finalised jointly with the frontend team because the original API guide specifies 45 seconds while the latest frontend implementation reports a 30-second countdown.
+The backend uses the approved 30-second offer timeout described in Section 8. The older 45-second frontend guide is historical.
 
 The backend must reject expired offers and offers already accepted by another responder.
 
@@ -1527,66 +1527,8 @@ The frontend countdown is informational only. The backend remains authoritative 
 
 #### 6.4.1 Retrieve Active Offer
 
-`GET /api/v1/responder/offers/active`
+Use the authenticated active-offer collection contract in Section 8.4, including when no offer exists.
 
-Retrieves the authenticated responder's current pending emergency offer.
-
-**Authorization:** Authenticated, eligible responder.
-
-**Success response:** HTTP `200 OK`.
-
-When an active offer exists:
-
-```json
-{
-  "success": true,
-  "data": {
-    "offerId": "950e8400-e29b-41d4-a716-446655440000",
-    "emergencyId": "550e8400-e29b-41d4-a716-446655440000",
-    "expiresAt": "2026-11-12T10:00:45Z",
-    "pickupLocation": {
-      "source": "GPS",
-      "latitude": 7.7322,
-      "longitude": 8.5391,
-      "accuracyMeters": 12.5,
-      "villageCommunity": "Example Community",
-      "landmark": "Near the community market",
-      "streetAddress": "Example Street",
-      "directionsNotes": "Use the road beside the market"
-    },
-    "estimatedDistanceKm": 4.5,
-    "designatedFacility": {
-      "id": "850e8400-e29b-41d4-a716-446655440000",
-      "name": "Example Healthcare Facility",
-      "address": "Example Facility Address"
-    }
-  }
-}
-```
-
-When no active offer exists:
-
-```json
-{
-  "success": true,
-  "data": null
-}
-```
-
-The backend must:
-
-- Return only offers assigned to the authenticated responder.
-- Exclude expired, withdrawn, or already accepted offers.
-- Enforce responder verification and availability eligibility.
-- Prevent responders with active journeys from receiving another offer.
-- Include a server-generated expiration timestamp.
-- Avoid exposing unnecessary patient information.
-
-Patient names, phone numbers, pregnancy information, blood groups, allergies, and private patient notes must not be included in ordinary dispatch offers.
-
-The responder must receive only the information necessary to locate the pickup point and coordinate transportation.
-
-The frontend countdown is informational. The backend determines whether an offer is still valid.
 
 ### 6.5 Accept Emergency Offer
 
@@ -2459,7 +2401,9 @@ The response must contain only information necessary for the responder to evalua
 
 It must not expose unnecessary patient medical information, clinical notes, or sensitive pregnancy information.
 
-The backend must return an empty offers array when no pending offers exist.
+The backend returns an empty offers array when an eligible responder has no unexpired pending offer. With the initial concurrency limit, the array has at most one item. A manual pickup can include the supplied street address, landmark and community in the address field. GPS pickup coordinates are included when present. Missing pickup fields are omitted.
+
+The response uses `Cache-Control: no-store`. Unauthenticated requests receive HTTP 401. An authenticated account that fails current responder eligibility receives HTTP 403 with `RESPONDER_NOT_ELIGIBLE`. The GET operation does not update offer state. The creation transaction handles stale offer replacement under Section 8.10.
 
 ## 8.5 Accepting a Responder Offer
 
@@ -2684,14 +2628,12 @@ An unresolved escalation must not be silently dismissed or treated as successful
 
 ## 8.10 Dispatch Timeout and Retry Policy — Pending Approval
 
-The 30-second offer timeout is confirmed.
+The 30-second offer timeout is confirmed. The initial release allows at most one pending offer per emergency and one pending offer per responder. An expired offer frees its slot when a replacement is successfully recorded. An emergency cancellation closes its pending offer in the same transaction.
 
 However, the following dispatch policy values have not yet been finalised:
 
 - Maximum number of responders to contact per dispatch cycle.
 - Maximum number of dispatch attempts.
-- Whether offers are sent sequentially or to multiple responders.
-- Whether multiple pending offers may exist for one emergency.
 - Delay between dispatch attempts.
 - Geographic search radius and expansion strategy.
 - Exact conditions for moving from automated dispatch to human escalation.
@@ -4937,9 +4879,9 @@ Ordinary drivers and motorcycle riders coordinate maternal emergency transport. 
   - **Body:** `{ status: "ONLINE" | "OFFLINE" }`
   - **Guards:** Must return `403 Forbidden` (`VERIFICATION_REQUIRED`) if `verificationStatus !== "VERIFIED"`.
 
-### 5.3 Emergency Dispatch Offers
+### 5.3 Historical Frontend Dispatch Offer Guide
 - **`GET /api/v1/responder/offers/active`**
-  - **Returns:** Active pending offer with 45-second timeout window, pickup landmark, estimated distance, and designated facility.
+  - **Returns:** Historical frontend shape. Section 8 governs the current 30-second deadline and pending-offer limits.
 - **`POST /api/v1/responder/offers/:offerId/accept`**
   - **Guards:** Rejects if expired (`OFFER_EXPIRED`), already accepted by another driver (`OFFER_UNAVAILABLE`), or if responder has an active journey (`ACTIVE_JOURNEY_EXISTS`).
   - **Returns:** Updated `EmergencyRequest` with status `ACCEPTED`.
@@ -5007,8 +4949,8 @@ Ordinary drivers and motorcycle riders coordinate maternal emergency transport. 
     ```
   - Server replays any missed dispatch offers, active journey updates, or reassignments occurring during temporary disconnection.
 
-### 5.8 Concurrent Offer Acceptance & Expiry Resolution
-- When an emergency offer is broadcast to multiple drivers in a sector:
+### 5.8 Historical Concurrent Offer Acceptance & Expiry Proposal
+- This historical broadcast proposal would require revisiting the initial one-pending-offer limits in Section 8.10. In the proposed broadcast design:
   - Acceptance is an atomic backend transaction.
   - First driver to confirm receives `200 OK` with the assigned `EmergencyRequest`.
   - Subsequent or concurrent acceptances receive `409 Conflict` with error code `OFFER_UNAVAILABLE` (`"Another verified driver in your sector has accepted this emergency request"`).
